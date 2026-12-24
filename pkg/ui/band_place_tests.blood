@@ -135,6 +135,18 @@ test "a full band grows the box that gains least when none holds the rectangle" 
     assert same_box(lb.boxes[1u64], stroke(17.0, 0.0, 30.0, 10.0))
 }
 
+test "a box of infinite area in a full band neither wins nor ends the scan" {
+    let inf = std.f32.from_bits(0x7f800000u32)
+    let all = stroke(-inf, -inf, inf, inf)
+    let lb = full_band([stroke(0.0, 0.0, 1.0, 1.0), all, stroke(0.0, 0.0, 9.0, 9.0)])
+    let r = BandBox { x0: 2.0, y0: 2.0, x1: 3.0, y1: 3.0, max_rank: RANK_GLYPH }
+    assert std.f64.is_nan(growth(all, r))
+    assert put(mut lb, r) == 0u32
+    assert same_box(lb.boxes[0u64], stroke(0.0, 0.0, 1.0, 1.0))
+    assert same_box(lb.boxes[1u64], all)
+    assert lb.boxes[2u64].max_rank == RANK_GLYPH
+}
+
 test "a rank raised by a rectangle that needed no growth still advances the band" {
     let lb = full_band([stroke(0.0, 0.0, 100.0, 100.0)])
     assert put(mut lb, BandBox { x0: 10.0, y0: 10.0, x1: 20.0, y1: 20.0, max_rank: RANK_GLYPH }) == 0u32
@@ -161,10 +173,8 @@ test "a union is never smaller than the box it grew from, at every scale of fini
     assert held > 0u64
 }
 
-test "place equals the full scan for every pair of boxes and rectangle on a 4 by 4 grid" {
-    let all = rects([0.0, 1.0, 2.0, 3.0])
-    assert all.len() == 36u64
-    let seen: u64 = 0u64
+/// Whether both agree for every pair of boxes at the head of a full band and every rectangle, over `all`.
+priv fn agree_on_all(all: Vec<BandBox>) -> bool {
     for a in all {
         for b in all {
             let start = full_band([a, b])
@@ -172,15 +182,28 @@ test "place equals the full scan for every pair of boxes and rectangle on a 4 by
                 let got = start.clone()
                 let want = start.clone()
                 let probe = BandBox { max_rank: RANK_GLYPH, ..r }
-                if put(mut got, probe) != full_scan_place(mut want, probe) || !same_state(got, want) {
-                    assert false
-                    return
-                }
-                seen += 1u64
+                if put(mut got, probe) != full_scan_place(mut want, probe) || !same_state(got, want) { return false }
             }
         }
     }
-    assert seen == 46656u64
+    true
+}
+
+test "place equals the full scan for every pair of boxes and rectangle on a 4 by 4 grid" {
+    let all = rects([0.0, 1.0, 2.0, 3.0])
+    assert all.len() == 36u64
+    assert agree_on_all(all)
+}
+
+test "place equals the full scan when sides are infinite and growth is not a number" {
+    let inf = std.f32.from_bits(0x7f800000u32)
+    let all = rects([-inf, 0.0, 1.0, inf])
+    let nans: u64 = 0u64
+    for b in all {
+        for r in all { if std.f64.is_nan(growth(b, r)) { nans += 1u64 } }
+    }
+    assert nans > 0u64
+    assert agree_on_all(all)
 }
 
 /// Places the same drawn rectangles in both and compares the whole state after each one.
